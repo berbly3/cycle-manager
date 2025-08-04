@@ -1,0 +1,205 @@
+--//services
+
+--//events
+local startDay = game.ReplicatedStorage:WaitForChild("startDay")
+local endDay = game.ReplicatedStorage:WaitForChild("endDay")
+local spawned = game.ReplicatedStorage:WaitForChild("spawned")
+local lineMoved = game.ReplicatedStorage:WaitForChild("lineMoved")
+local robberAtk = game.ReplicatedStorage:WaitForChild("robberAttack")
+--//constants
+local spawns = workspace.map.pathfindingStuff.spawns
+local lineTracker = require(game.ServerScriptService.lineTracker)
+--//variables
+local npcTracker = {
+	maxNpcs = 0,
+	curNpcs = 0,
+	maxShoplifers = 0,
+	curShoplifters = 0,
+	chanceShoplifter = 0,
+	maxKnives = 0,
+	curKnives = 0,
+	chanceKnives = 0,
+	minSpawn = 0,
+	maxSpawn = 0
+}
+
+local robbed = false
+
+local cash = 0
+
+local day = 0
+
+--//functions
+
+local function varHelper(day)
+	for v, _ in pairs(npcTracker) do
+		npcTracker[v] = 0
+	end
+	
+	if day == 1 then
+		npcTracker.maxNpcs = 4
+		
+		npcTracker.minSpawn = 5
+		npcTracker.maxSpawn = 10
+
+	elseif day == 2 then
+		npcTracker.maxNpcs = 6
+		npcTracker.maxShoplifers = 1
+		
+		npcTracker.minSpawn = 5
+		npcTracker.maxSpawn = 12
+		
+		npcTracker.chanceShoplifter = 100
+	elseif day == 3 then
+		npcTracker.maxNpcs = 8 -- 8
+		npcTracker.maxShoplifers = 1 -- 1
+		npcTracker.maxKnives = 1
+		npcTracker.minSpawn = 5
+		npcTracker.maxSpawn = 15
+		
+		npcTracker.chanceShoplifter = 30
+		npcTracker.chanceKnives = 100
+	elseif day >= 4 then
+		npcTracker.maxNpcs = 2 + (day * 2)
+		npcTracker.maxShoplifers = math.floor(day/2.5)
+		npcTracker.maxKnives = math.ceil(day/10)
+		npcTracker.minSpawn = 5 - day/14
+		npcTracker.maxSpawn = 15 - day/2
+		
+		if npcTracker.minSpawn < 3 then
+			npcTracker.minSpawn = 3
+		end
+		
+		if npcTracker.maxSpawn < 6 then
+			npcTracker.maxSpawn = 6
+		end
+		
+		npcTracker.chanceShoplifter = 10 + day
+		
+		if npcTracker.chanceShoplifter > 25 then
+			npcTracker.chanceShoplifter = 25
+		end
+		npcTracker.chanceKnives = 5 + day / 5
+		if npcTracker.chanceKnives >= 10 then
+			npcTracker.chanceKnives = 10
+		end
+	end
+end
+
+local function spawnHelper(npc)
+	warn(npc)
+	local spawned = game.ReplicatedStorage:WaitForChild("spawned")
+	spawned:FireAllClients(npcTracker.maxNpcs - npcTracker.curNpcs)
+	if npc == "customer" then
+		if math.random(1, 2) == 1 then
+			for _, v in pairs(spawns.pump:GetChildren()) do
+				if v.occupied.Value == false then
+					print("spawning at", v)
+					print(v)
+					v.occupied.Value = true
+					local customer = game.ServerStorage.npcs:FindFirstChild(npc):Clone()
+					customer.Parent = workspace.npcs
+					customer.HumanoidRootPart.CFrame = v.CFrame
+					customer.spawn.Value = v
+					local car = game.ServerStorage.vehicles[math.random(1, 10)]:Clone()
+					car.Anchored = true
+					local height = 3.4
+					if tonumber(car.Name) <= 5 then
+						height = 2.5
+					end
+					car.Name = v.Name
+					car.Parent = workspace.pumpCars
+					car.CFrame = spawns.pumpSpawns:FindFirstChild(v.Name).CFrame + Vector3.new(0, height, 0)
+					return
+				end
+			end
+		end
+	end
+	
+	for _, v in pairs(spawns.car:GetChildren()) do
+		if v.occupied.Value == false then
+			print("spawning at", v)
+			v.occupied.Value = true
+			local customer = game.ServerStorage.npcs:FindFirstChild(npc):Clone()
+			customer.Parent = workspace.npcs
+			customer.HumanoidRootPart.CFrame = v.CFrame
+			customer.spawn.Value = v
+			local car = game.ServerStorage.vehicles[math.random(1, 10)]:Clone()
+			local height = 3.4
+			if tonumber(car.Name) <= 5 then
+				height = 2.5
+				warn("CAR")
+			end
+			car.Anchored = true
+			car.Name = v.Name
+			car.Parent = workspace.cars
+			car.CFrame = spawns.carSpawns:FindFirstChild(tostring(v)).CFrame + Vector3.new(0, height, 0)
+			return
+		end
+	end
+	local spawnPoint = spawns.walking[math.random(1, 2)]
+	local customer = game.ServerStorage.npcs:FindFirstChild(npc):Clone()
+	customer.Parent = workspace.npcs
+	customer.HumanoidRootPart.CFrame = spawnPoint.CFrame
+	customer.spawn.Value = spawnPoint
+end
+
+local db = false
+
+local function cycle(_, dayNum)
+	warn("started",dayNum)
+	if db == false then
+		db = true
+		task.delay(5, function() db = false end)
+	else
+		return
+	end
+	day += 1
+	if dayNum then
+		day = dayNum
+	end
+	varHelper(day)
+	startDay:FireAllClients(day)
+	while npcTracker.maxNpcs ~= npcTracker.curNpcs do
+		robbed = lineTracker.attack()
+		while robbed == true do
+			print("waiting for robbery to end")
+			task.wait(4)
+			robbed = lineTracker.attack()
+		end
+		npcTracker.curNpcs += 1
+		if npcTracker.maxShoplifers > npcTracker.curShoplifters then
+			if npcTracker.chanceShoplifter ~= 0 then
+				local chance = math.random(1, math.ceil(100/npcTracker.chanceShoplifter))
+				if chance == 1 then
+					spawnHelper("shoplifter")
+					npcTracker.curShoplifters += 1
+				else	
+					spawnHelper("customer")	
+				end
+			end
+		elseif npcTracker.maxKnives > npcTracker.curKnives then
+			if npcTracker.chanceKnives ~= 0 then
+				local chance = math.random(1, math.ceil(100/npcTracker.chanceKnives))
+				if chance == 1 then
+					spawnHelper("knife")
+					npcTracker.curKnives += 1
+				else	
+					spawnHelper("customer")	
+				end
+			end
+		else	
+			spawnHelper("customer")
+		end
+		if npcTracker.maxNpcs ~= npcTracker.curNpcs then
+			task.wait(math.random(npcTracker.minSpawn, npcTracker.maxSpawn))
+		else
+			repeat
+				task.wait(1)
+			until #workspace.npcs:GetChildren() == 1
+		end
+	end
+	endDay:FireAllClients()
+end
+
+startDay.OnServerEvent:Connect(cycle)
